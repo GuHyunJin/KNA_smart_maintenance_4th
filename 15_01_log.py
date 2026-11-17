@@ -84,15 +84,50 @@ df = pd.read_csv(F_PROC)
 # print(df.dropna(subset=['불량여부']).shape)
 
 
-META = ['측정시각', '사출기', '불량여부']
-feature_cols = [c for c in df.columns if c not in META]
-  feature_cols = []
-  for c in df.columns:
-    if c not in META:
-        feature_cols.append(c)
+# META = ['측정시각', '사출기', '불량여부']
+# feature_cols = [c for c in df.columns if c not in META]
+#   feature_cols = []
+#   for c in df.columns:
+#     if c not in META:
+#         feature_cols.append(c)
 
-feature_rate = df[feature_cols].isna().mean()
-drop_cols = feature_rate[feature_rate >= 0.4].index.tolist()
-print(drop_cols)
-base = df.drop(columns=drop_cols).copy()
-print(base.shape)
+# feature_rate = df[feature_cols].isna().mean()
+# drop_cols = feature_rate[feature_rate >= 0.4].index.tolist()
+# print(drop_cols)
+# base = df.drop(columns=drop_cols).copy()
+# print(base.shape)
+
+
+# 실습 6
+NA_RULES = {'배럴온도': [999], '사출압력': [0], '스크루속도': [-999]}
+log = pd.read_csv(F_LOG, na_values=NA_RULES, parse_dates=['측정시각'])    # 측정시각을 날짜,시간으로 읽도록 지정
+log['측정시각'] = pd.to_datetime(log['측정시각'], errors='raise')   # 날짜, 시간 변환 명시적 확인 (에러 처리)
+unknown = log.loc[log['사출기'].isna()].copy()
+known = log.loc[log['사출기'].notna()].copy()
+
+known = known.sort_values(['사출기', '측정시각'])
+print(len(known), len(unknown))      # 15 1
+print(int(log.isna().sum().sum()))
+
+# 앞의 값
+candidate = (known.groupby("사출기")["배럴온도"].ffill(limit=1))
+
+# 온도가 실제로 있었던 시각만 표시
+observed_at = known['측정시각'].where(known['배럴온도'].notna())
+# print(observed_at)
+# 마지막으로 온도가 있었던 시각
+last_time = observed_at.groupby(known['사출기']).ffill()
+# 현재 기록의 시각 - 마지막으로 온도를 실제 측정한 시각
+gap = known['측정시각'] - last_time
+print(known['측정시각'], last_time)
+
+can_fill = (known['배럴온도'].isna() & candidate.notna()
+            & gap.le(pd.Timedelta('2min')))
+
+# gap.le(pd.Timedelta('2min'))
+# - .le : 이하인지 비교
+# - pd.Timedelta('2min') : 2분
+
+# 허용 위치에 온도 넣기
+known.loc[can_fill, "배럴온도"] = candidate.loc[can_fill]
+print(int(can_fill.sum()))      # 3
